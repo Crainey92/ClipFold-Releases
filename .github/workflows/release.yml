@@ -1,0 +1,27 @@
+name: Publish signed ClipFold build
+on:
+  push:
+    branches: [main]
+    paths: ['updates/update.json']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and publish release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd updates
+          code=$(jq -er '.code | numbers' update.json)
+          version=$(jq -er '.version' update.json)
+          [[ "$code" =~ ^[0-9]+$ && "$version" =~ ^[0-9.]+$ ]]
+          test "$(sha256sum ClipFold.apk | cut -d' ' -f1)" = "$(jq -r .sha256 update.json)"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs ClipFold.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: 490daea9ad87e2c88e324dc7f6a73d845edccfef6de07de981d28150d6eb6532'
+          gh release create "build-$code" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "ClipFold $version" --notes "Signed update for Android 10 or newer on ARM64." ClipFold.apk update.json
